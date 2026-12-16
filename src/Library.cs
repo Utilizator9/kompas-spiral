@@ -5,6 +5,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
+using Kompas6API5;
 
 namespace KompasSpiral
 {
@@ -14,7 +15,6 @@ namespace KompasSpiral
     [ClassInterface(ClassInterfaceType.AutoDual)]
     public class Library : KompasLibrary.IKompasLibrary
     {
-        static SpiralForm form;
         static object kompas7;   // IApplication из InitLibrary
 
         // ---------- контракт библиотеки КОМПАС ----------
@@ -60,14 +60,11 @@ namespace KompasSpiral
             if (Command == 2) { ShowAbout(); return 1; }
             if (Command != 1) return 0;
             object k = kompas7;
-            if (k != null)
-                try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
-                catch (Exception) { }
             if (k == null)
                 try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
                 catch (Exception) { return 0; }
-            ShowForm(k);
-            return 1;
+            // стандартная панель свойств КОМПАСа
+            return PropPanel.Show(k) ? 1 : 0;
         }
 
         bool KompasLibrary.IKompasLibrary.FillLibraryMenu(
@@ -113,38 +110,14 @@ namespace KompasSpiral
             catch (Exception) { }
         }
 
-        static void ShowForm(object kompas)
-        {
-            if (form != null && !form.IsDisposed) { form.FocusInput(); return; }
-            try
-            {
-                form = new SpiralForm(kompas);
-                form.Show();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Спираль: " + ex.Message, "Ошибка");
-            }
-        }
-
         static void ShowAbout()
         {
             try
             {
-                if (form != null && !form.IsDisposed) { form.Show(); form.FocusInput(); }
-                else ShowFormSafe();
                 MessageBox.Show(AboutText(), "О приложении",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message); }
-        }
-        static void ShowFormSafe()
-        {
-            object k = kompas7;
-            if (k == null)
-                try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
-                catch (Exception) { }
-            ShowForm(k ?? new object());
         }
 
         internal static string AboutText()
@@ -176,8 +149,62 @@ namespace KompasSpiral
             catch (Exception ex) { return "build_failed: " + ex.Message; }
         }
 
-        // диагностика: открыть панель извне (для проверки UI без КОМПАСа)
-        public void OpenForm() { ShowFormSafe(); }
+        // диагностика: построение спирали тем же кодом, что и стандартная панель
+        // (через interop: ActiveDocument2D/ksLineSeg/ksGetCursorPosition)
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string TestBuild7(
+            [MarshalAs(UnmanagedType.BStr)] string dummy)
+        {
+            try
+            {
+                object k5 = Marshal.GetActiveObject("KOMPAS.Application.5");
+                KompasObject kompas = (KompasObject)k5;
+                ksDocument2D d2 = (ksDocument2D)kompas.ActiveDocument2D();
+                if (d2 == null) return "нет 2D-документа";
+                double b = 0.5, prevX = 0, prevY = 0;
+                int made = 0;
+                for (int i = 1; i <= 120; i++)
+                {
+                    double ph = 2 * Math.PI * 2 * i / 120;
+                    double x = b * ph * Math.Cos(ph), y = b * ph * Math.Sin(ph);
+                    d2.ksLineSeg(prevX, prevY, x, y, 1);
+                    prevX = x; prevY = y; made++;
+                }
+                return "interop build ok segs=" + made;
+            }
+            catch (Exception ex) { return "interop build failed: " + ex.Message; }
+        }
+
+        // диагностика: состояние панели (видимость, рамка, заголовок)
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string TestPanelState()
+        {
+            var p = PropPanel.Inst;
+            if (p == null) return "no panel";
+            return p.State();
+        }
+
+        // диагностика: сменить вариант — должен прийти ChangeControlValue
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string TestSetScheme(int idx)
+        {
+            var p = PropPanel.Inst;
+            if (p == null) return "no panel";
+            try { p.SetScheme(idx); return "scheme=" + idx; }
+            catch (Exception ex) { return "set failed: " + ex.Message; }
+        }
+
+        // диагностика: открыть стандартную панель свойств извне
+        [return: MarshalAs(UnmanagedType.BStr)]
+        public string TestPanel()
+        {
+            object k = kompas7;
+            if (k == null)
+                try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+                catch (Exception ex) { return "no kompas: " + ex.Message; }
+            bool ok = PropPanel.Show(k);
+            return ok ? "panel ok" : "panel failed (см. лог)";
+        }
 
         // диагностика: прочитать позицию курсора через тот же путь, что и форма
         [return: MarshalAs(UnmanagedType.BStr)]

@@ -1,4 +1,7 @@
 build/*.dll
 build/*.old*
 deploy/*.bak
+deploy/*.old*
 *.log
+*.zip
+dist/

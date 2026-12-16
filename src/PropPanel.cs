@@ -1,0 +1,271 @@
+// Стандартная панель свойств КОМПАСа (библиотечная) для «Спирали».
+// Официальный путь: IApplication.CreatePropertyManager(true) — см. пример
+// АСКОН SDK\Samples\CSharp\Automation\Step12.
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using Kompas6API5;
+using KompasAPI7;
+using Kompas6Constants;
+
+namespace KompasSpiral
+{
+    public class PropPanel : ksPropertyManagerNotify
+    {
+        // Id элементов управления
+        const int ID_SCHEME = 1001, ID_TURNS = 1002, ID_STEP = 1003, ID_RIN = 1004,
+                  ID_ROUT = 1005, ID_TURNS2 = 1006, ID_DIR = 1007, ID_X = 1008,
+                  ID_Y = 1009, ID_CUR = 1010;
+
+        static PropPanel inst;
+
+        public static PropPanel Inst { get { return inst; } }
+
+        IPropertyManager pm;
+        IPropertyControl cScheme, cTurns, cStep, cRin, cRout, cTurns2, cDir, cX, cY, cCur;
+        int cookie;
+
+        public static bool Show(object app7)
+        {
+            try
+            {
+                if (inst != null && inst.pm != null)
+                {
+                    inst.pm.Visible = true;
+                    return true;
+                }
+                inst = new PropPanel();
+                inst.Create(app7);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Library.Log("panel failed: " + ex.Message);
+                inst = null;
+                return false;
+            }
+        }
+
+        void Create(object app7)
+        {
+            IApplication app = app7 as IApplication;
+            if (app == null && app7 != null)
+            {
+                // получили API5-объект — берем API7 через ksGetApplication7
+                try
+                {
+                    KompasObject k5 = (KompasObject)app7;
+                    object o7 = k5.ksGetApplication7();
+                    app = o7 as IApplication;
+                }
+                catch (Exception) { }
+            }
+            if (app == null)
+                throw new Exception("нет IApplication (ни API7, ни через ksGetApplication7)");
+
+            pm = app.CreatePropertyManager(true);   // библиотечная панель
+            pm.Layout = PropertyManagerLayout.pmAlignRight;  // стандартная панель справа
+            pm.Caption = "Спираль";
+            pm.SetGabaritRect(20, 120, 340, 760);
+            pm.SpecToolbar = SpecPropertyToolBarEnum.pnEnterEscCreateSaveSearchHelp;
+
+            PropertyTab tab = pm.PropertyTabs.Add("Спираль");
+            IPropertyControls pc = tab.PropertyControls;
+
+            cScheme = pc.Add(ControlTypeEnum.ksControlListStr);
+            cScheme.Id = ID_SCHEME; cScheme.Name = "Вариант";
+            IPropertyList ls = cScheme as IPropertyList;
+            ls.ClearList();
+            ls.Add("витки + шаг");
+            ls.Add("радиусы + витки");
+            ls.SetCurrentByIndex(0);
+
+            cTurns = pc.Add(ControlTypeEnum.ksControlEditInt);
+            cTurns.Id = ID_TURNS; cTurns.Name = "Витки"; cTurns.Value = 3;
+
+            cStep = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cStep.Id = ID_STEP; cStep.Name = "Шаг, мм"; cStep.Value = 5.0;
+
+            cRin = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cRin.Id = ID_RIN; cRin.Name = "R внутр., мм"; cRin.Value = 5.0;
+
+            cRout = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cRout.Id = ID_ROUT; cRout.Name = "R внешн., мм"; cRout.Value = 40.0;
+
+            cTurns2 = pc.Add(ControlTypeEnum.ksControlEditInt);
+            cTurns2.Id = ID_TURNS2; cTurns2.Name = "Витки"; cTurns2.Value = 4;
+
+            cDir = pc.Add(ControlTypeEnum.ksControlListStr);
+            cDir.Id = ID_DIR; cDir.Name = "Направление";
+            IPropertyList ld = cDir as IPropertyList;
+            ld.ClearList();
+            ld.Add("против часовой");
+            ld.Add("по часовой");
+            ld.SetCurrentByIndex(0);
+
+            cX = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cX.Id = ID_X; cX.Name = "X, мм"; cX.Value = 0.0;
+
+            cY = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cY.Id = ID_Y; cY.Name = "Y, мм"; cY.Value = 0.0;
+
+            cCur = pc.Add(ControlTypeEnum.ksControlCheckBox);
+            cCur.Id = ID_CUR; cCur.Name = "центр по курсору"; cCur.Value = true;
+
+            UpdateVisibility();
+
+            // подписка на события панели
+            IConnectionPointContainer cpc = pm as IConnectionPointContainer;
+            if (cpc != null)
+            {
+                Guid gi = typeof(ksPropertyManagerNotify).GUID;
+                IConnectionPoint cp;
+                cpc.FindConnectionPoint(ref gi, out cp);
+                if (cp != null) cp.Advise(this, out cookie);
+            }
+
+            pm.ShowTabs();
+            pm.Visible = true;
+            Library.Log("panel created, cookie=" + cookie);
+        }
+
+        void UpdateVisibility()
+        {
+            if (pm == null) return;
+            bool scheme0 = true;
+            try { scheme0 = Convert.ToInt32(cScheme.Value) == 0; } catch (Exception) { }
+            cTurns.Visible = scheme0;
+            cStep.Visible = scheme0;
+            cRin.Visible = !scheme0;
+            cRout.Visible = !scheme0;
+            cTurns2.Visible = !scheme0;
+            Library.Log("visibility: scheme0=" + scheme0 +
+                        " turns=" + cTurns.Visible + " rin=" + cRin.Visible);
+        }
+
+        public void SetScheme(int idx)
+        {
+            cScheme.Value = idx;
+            UpdateVisibility();
+        }
+
+        public string State()
+        {
+            if (pm == null) return "no panel";
+            try
+            {
+                int l = 0, t = 0, r = 0, b = 0;
+                pm.GetGabaritRect(out l, out t, out r, out b);
+                return "visible=" + pm.Visible + " caption=" + pm.Caption +
+                       " rect=" + l + "," + t + "," + r + "," + b;
+            }
+            catch (Exception ex) { return "state failed: " + ex.Message; }
+        }
+
+        static double Val(IPropertyControl c, double def)
+        {
+            try { return Convert.ToDouble(c.Value); } catch (Exception) { return def; }
+        }
+
+        // Построение по значениям панели
+        void Build()
+        {
+            try
+            {
+                object k5 = Marshal.GetActiveObject("KOMPAS.Application.5");
+                KompasObject kompas = (KompasObject)k5;
+                ksDocument2D d2 = (ksDocument2D)kompas.ActiveDocument2D();
+                if (d2 == null) { kompas.ksMessage("Открыт не 2D-чертёж"); return; }
+
+                double cx, cy;
+                bool byCursor = false;
+                try { byCursor = Convert.ToBoolean(cCur.Value); } catch (Exception) { }
+                if (byCursor)
+                {
+                    double px, py;
+                    if (d2.ksGetCursorPosition(out px, out py, 1) == 1)
+                    { cx = px; cy = py; }
+                    else { cx = Val(cX, 0); cy = Val(cY, 0); }
+                }
+                else { cx = Val(cX, 0); cy = Val(cY, 0); }
+
+                bool scheme0 = true;
+                try { scheme0 = Convert.ToInt32(cScheme.Value) == 0; } catch (Exception) { }
+                bool ccw = true;
+                try { ccw = Convert.ToInt32(cDir.Value) == 0; } catch (Exception) { }
+
+                double r0, r1, b; int turns;
+                if (scheme0)
+                {
+                    turns = (int)Val(cTurns, 3);
+                    double step = Val(cStep, 5.0);
+                    b = step / (2 * Math.PI);
+                    r0 = 0; r1 = b * 2 * Math.PI * turns;
+                }
+                else
+                {
+                    turns = (int)Val(cTurns2, 4);
+                    r0 = Val(cRin, 5); r1 = Val(cRout, 40);
+                    b = (r1 - r0) / (2 * Math.PI * turns);
+                }
+                if (turns < 1) turns = 1;
+                double phiMax = 2 * Math.PI * turns;
+                int segs = Math.Max(60, turns * 60);
+                double sgn = ccw ? 1 : -1;
+
+                double ph0 = scheme0 ? 0 : (r0 <= 1e-9 ? 0 : r0 / b);
+                double prevX = cx + (b * ph0) * Math.Cos(sgn * ph0);
+                double prevY = cy + (b * ph0) * Math.Sin(sgn * ph0);
+                int made = 0;
+                for (int i = 1; i <= segs; i++)
+                {
+                    double ph = ph0 + phiMax * i / segs;
+                    double rr = b * ph;
+                    double x = cx + rr * Math.Cos(sgn * ph);
+                    double y = cy + rr * Math.Sin(sgn * ph);
+                    d2.ksLineSeg(prevX, prevY, x, y, 1);
+                    prevX = x; prevY = y; made++;
+                }
+                kompas.ksMessage("Спираль построена: " + made + " отрезков");
+                Library.Log("panel build ok segs=" + made);
+            }
+            catch (Exception ex)
+            {
+                Library.Log("panel build failed: " + ex.Message);
+            }
+        }
+
+        // ---------- события панели свойств (ksPropertyManagerNotify) ----------
+        public bool ButtonClick(int ButtonID)
+        {
+            Library.Log("panel ButtonClick " + ButtonID);
+            if (ButtonID == (int)SpecPropertyButtonEnum.pbEnter)
+                Build();
+            return true;
+        }
+
+        public bool ChangeControlValue(IPropertyControl Control)
+        {
+            if (Control != null && Control.Id == ID_SCHEME) UpdateVisibility();
+            return true;
+        }
+
+        public bool ControlCommand(IPropertyControl Control, int ButtonID) { return true; }
+        public bool ButtonUpdate(int ButtonID, ref int Check, ref bool Enable) { return true; }
+        public bool ProcessActivate() { return true; }
+        public bool ProcessDeactivate() { return true; }
+        public bool CommandHelp(int Id) { return true; }
+        public bool SelectItem(IPropertyControl Control, int Index, bool Select) { return true; }
+        public bool CheckItem(IPropertyControl Control, int Index, bool Check) { return true; }
+        public bool ChangeActiveTab(int TabIndex) { return true; }
+        public bool EditFocus(IPropertyControl Control, bool Set) { return true; }
+        public bool UserMenuCommand(IPropertyControl Control, int MenuID) { return true; }
+        public bool LayoutChanged() { return true; }
+        public bool GetContextMenuType(int LX, int LY, ref int ContextMenuType) { return true; }
+        public bool FillContextPanel(IProcessContextPanel ContextPanel) { return false; }
+        public bool FillContextIconMenu(IProcessContextIconMenu ContextMenu) { return false; }
+        public bool EndEditItem(IPropertyControl Control, int Index) { return true; }
+        public bool ChangeTabExpanded(int TabIndex) { return true; }
+        public bool DoubleClickItem(IPropertyControl Control, int Index) { return true; }
+    }
+}
