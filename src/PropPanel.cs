@@ -246,24 +246,46 @@ namespace KompasSpiral
                 }
                 if (turns < 1) turns = 1;
                 double phiMax = 2 * Math.PI * turns;
-                int segs = Math.Max(60, turns * 60);
+                int nodes = Math.Max(24, turns * 48);   // узлов на виток
+                if (nodes > 2000) nodes = 2000;
                 double sgn = ccw ? 1 : -1;
 
                 double ph0 = scheme0 ? 0 : (r0 <= 1e-9 ? 0 : r0 / b);
-                double prevX = cx + (b * ph0) * Math.Cos(sgn * ph0);
-                double prevY = cy + (b * ph0) * Math.Sin(sgn * ph0);
-                int made = 0;
-                for (int i = 1; i <= segs; i++)
+
+                // Единый объект вместо набора отрезков: NURBS-сплайн.
+                // Порядок построения по SDK: ksNurbs(порядок,замыкание,стиль),
+                // затем узлы ksNurbsPoint(ksNurbsPointParam), завершение ksEndObj().
+                if (d2.ksNurbs((short)3, false, 1) == 0)
                 {
-                    double ph = ph0 + phiMax * i / segs;
-                    double rr = b * ph;
-                    double x = cx + rr * Math.Cos(sgn * ph);
-                    double y = cy + rr * Math.Sin(sgn * ph);
-                    d2.ksLineSeg(prevX, prevY, x, y, 1);
-                    prevX = x; prevY = y; made++;
+                    kompas.ksMessage("Не удалось начать построение сплайна");
+                    return;
                 }
-                kompas.ksMessage("Спираль построена: " + made + " отрезков");
-                Library.Log("panel build ok segs=" + made);
+                ksNurbsPointParam par = (ksNurbsPointParam)kompas.GetParamStruct(
+                    (short)StructType2DEnum.ko_NurbsPointParam);
+                if (par == null) { kompas.ksMessage("Нет структуры узла NURBS"); return; }
+                par.Init();
+                for (int i = 0; i <= nodes; i++)
+                {
+                    double ph = ph0 + phiMax * i / nodes;
+                    double rr = b * ph;
+                    par.x = cx + rr * Math.Cos(sgn * ph);
+                    par.y = cy + rr * Math.Sin(sgn * ph);
+                    par.weight = 1;
+                    if (d2.ksNurbsPoint(par) == 0)
+                    {
+                        kompas.ksMessage("Ошибка узла сплайна (node " + i + ")");
+                        return;
+                    }
+                }
+                int spRef = d2.ksEndObj();
+                if (spRef == 0)
+                {
+                    kompas.ksMessage("Сплайн не создан");
+                    return;
+                }
+                kompas.ksMessage("Спираль построена: единый NURBS-сплайн, "
+                                 + (nodes + 1) + " узлов");
+                Library.Log("panel build ok nurbs ref=" + spRef + " nodes=" + (nodes + 1));
             }
             catch (Exception ex)
             {
