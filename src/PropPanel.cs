@@ -67,13 +67,17 @@ namespace KompasSpiral
             pm.Layout = PropertyManagerLayout.pmAlignRight;  // стандартная панель справа
             pm.Caption = "Спираль";
             pm.SetGabaritRect(20, 120, 340, 760);
-            pm.SpecToolbar = SpecPropertyToolBarEnum.pnEnterEscCreateSaveSearchHelp;
+            pm.SpecToolbar = SpecPropertyToolBarEnum.pnEnterEscHelp;  // Ввод/Выход/Справка
 
             PropertyTab tab = pm.PropertyTabs.Add("Спираль");
             IPropertyControls pc = tab.PropertyControls;
 
+            IPropertyControl g1 = pc.Add(ControlTypeEnum.ksControlGroupBegin);
+            g1.Name = "Параметры";
+
             cScheme = pc.Add(ControlTypeEnum.ksControlListStr);
             cScheme.Id = ID_SCHEME; cScheme.Name = "Вариант";
+            cScheme.Hint = "Как задавать геометрию спирали";
             IPropertyList ls = cScheme as IPropertyList;
             ls.ClearList();
             ls.Add("витки + шаг");
@@ -82,35 +86,51 @@ namespace KompasSpiral
 
             cTurns = pc.Add(ControlTypeEnum.ksControlEditInt);
             cTurns.Id = ID_TURNS; cTurns.Name = "Витки"; cTurns.Value = 3;
+            SetRange(cTurns, 1, 1000);
 
             cStep = pc.Add(ControlTypeEnum.ksControlEditReal);
             cStep.Id = ID_STEP; cStep.Name = "Шаг, мм"; cStep.Value = 5.0;
+            SetRange(cStep, 0.01, 10000);
 
             cRin = pc.Add(ControlTypeEnum.ksControlEditReal);
             cRin.Id = ID_RIN; cRin.Name = "R внутр., мм"; cRin.Value = 5.0;
+            SetRange(cRin, 0, 100000);
 
             cRout = pc.Add(ControlTypeEnum.ksControlEditReal);
             cRout.Id = ID_ROUT; cRout.Name = "R внешн., мм"; cRout.Value = 40.0;
+            SetRange(cRout, 0.01, 100000);
 
             cTurns2 = pc.Add(ControlTypeEnum.ksControlEditInt);
             cTurns2.Id = ID_TURNS2; cTurns2.Name = "Витки"; cTurns2.Value = 4;
+            SetRange(cTurns2, 1, 1000);
 
             cDir = pc.Add(ControlTypeEnum.ksControlListStr);
             cDir.Id = ID_DIR; cDir.Name = "Направление";
+            cDir.Hint = "Намотка спирали относительно центра";
             IPropertyList ld = cDir as IPropertyList;
             ld.ClearList();
             ld.Add("против часовой");
             ld.Add("по часовой");
             ld.SetCurrentByIndex(0);
 
+            pc.Add(ControlTypeEnum.ksControlGroupEnd);
+
+            IPropertyControl g2 = pc.Add(ControlTypeEnum.ksControlGroupBegin);
+            g2.Name = "Центр спирали";
+
             cX = pc.Add(ControlTypeEnum.ksControlEditReal);
             cX.Id = ID_X; cX.Name = "X, мм"; cX.Value = 0.0;
+            SetRange(cX, -100000, 100000);
 
             cY = pc.Add(ControlTypeEnum.ksControlEditReal);
             cY.Id = ID_Y; cY.Name = "Y, мм"; cY.Value = 0.0;
+            SetRange(cY, -100000, 100000);
 
             cCur = pc.Add(ControlTypeEnum.ksControlCheckBox);
             cCur.Id = ID_CUR; cCur.Name = "центр по курсору"; cCur.Value = true;
+            cCur.Hint = "Взять центр в точке, где сейчас курсор чертежа (при построении)";
+
+            pc.Add(ControlTypeEnum.ksControlGroupEnd);
 
             UpdateVisibility();
 
@@ -167,6 +187,17 @@ namespace KompasSpiral
             try { return Convert.ToDouble(c.Value); } catch (Exception) { return def; }
         }
 
+        // задать допустимый диапазон числового поля (если поле это поддерживает)
+        static void SetRange(IPropertyControl c, double min, double max)
+        {
+            try
+            {
+                IPropertyEdit e = c as IPropertyEdit;
+                if (e != null) e.SetValueRange(min, max);
+            }
+            catch (Exception) { }
+        }
+
         // Построение по значениям панели
         void Build()
         {
@@ -206,6 +237,11 @@ namespace KompasSpiral
                 {
                     turns = (int)Val(cTurns2, 4);
                     r0 = Val(cRin, 5); r1 = Val(cRout, 40);
+                    if (r1 <= r0)
+                    {
+                        kompas.ksMessage("Внешний радиус должен быть больше внутреннего");
+                        return;
+                    }
                     b = (r1 - r0) / (2 * Math.PI * turns);
                 }
                 if (turns < 1) turns = 1;
