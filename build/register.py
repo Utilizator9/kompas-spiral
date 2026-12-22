@@ -17,7 +17,7 @@ DLL = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
 DLL = os.path.abspath(DLL)
 if not os.path.exists(DLL):
     sys.exit("DLL не найден: " + DLL)
-# Имя сборки должно быть KompasTextSearch — проверка по имени файла.
+# Имя сборки должно быть KompasSpiral — проверка по имени файла.
 if os.path.basename(DLL) != "KompasSpiral.dll":
     sys.exit("Файл должен называться KompasSpiral.dll (имя сборки = /out)")
 

@@ -1,7 +1,10 @@
-build/*.dll
-build/*.old*
-deploy/*.bak
-deploy/*.old*
-*.log
+# бинаарные артефакты и чужие сборки в git не храним
+*.dll
 *.zip
+*.log
+*.old*
+build/
+deploy/
 dist/
+src/lib/
+src/KompasLibrary.dll

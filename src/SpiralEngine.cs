@@ -61,7 +61,9 @@ namespace KompasSpiral
             int nodes = (int)Math.Ceiling(turns * nodesPerTurn);
             if (nodes < 24) nodes = 24;
             if (nodes > 2000) nodes = 2000;
-            double sign = clockwise ? 1.0 : -1.0;
+            // математический положительный угол = против часовой, поэтому
+            // по часовой — знак минус
+            double sign = clockwise ? -1.0 : 1.0;
             double dphi = sign * totalAngle / nodes;
 
             List<double> xs = new List<double>(nodes + 1);

@@ -132,6 +132,8 @@ namespace KompasSpiral
         }
 
         // ---------- самотест: построить спираль без GUI ----------
+        // только DEBUG-сборка; в релизе не компилируются
+#if DEBUG
         // selftest: TestBuild(cx, cy, scheme, n, step, rin, rout, cw, segsPerTurn)
         [return: MarshalAs(UnmanagedType.BStr)]
         public string TestBuild(double cx, double cy, int scheme, double n,
@@ -229,6 +231,7 @@ namespace KompasSpiral
             }
             catch (Exception ex) { return "cursor_failed: " + ex.Message; }
         }
+#endif
 
         // ---------- регистрация COM (HKCU) ----------
         [ComRegisterFunction]

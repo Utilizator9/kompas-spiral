@@ -225,71 +225,41 @@ namespace KompasSpiral
                 bool ccw = true;
                 try { ccw = Convert.ToInt32(cDir.Value) == 0; } catch (Exception) { }
 
-                double r0, r1, b; int turns;
+                int turns, scheme;
+                double step = 0, rin = 0, rout = 0;
                 if (scheme0)
                 {
+                    scheme = SpiralEngine.SCHEME_TURNS_STEP;
                     turns = (int)Val(cTurns, 3);
-                    double step = Val(cStep, 5.0);
-                    b = step / (2 * Math.PI);
-                    r0 = 0; r1 = b * 2 * Math.PI * turns;
+                    step = Val(cStep, 5.0);
                 }
                 else
                 {
+                    scheme = SpiralEngine.SCHEME_RADII;
                     turns = (int)Val(cTurns2, 4);
-                    r0 = Val(cRin, 5); r1 = Val(cRout, 40);
-                    if (r1 <= r0)
+                    rin = Val(cRin, 5); rout = Val(cRout, 40);
+                    if (rout <= rin)
                     {
                         kompas.ksMessage("Внешний радиус должен быть больше внутреннего");
                         return;
                     }
-                    b = (r1 - r0) / (2 * Math.PI * turns);
                 }
-                if (turns < 1) turns = 1;
-                double phiMax = 2 * Math.PI * turns;
-                int nodes = Math.Max(24, turns * 48);   // узлов на виток
-                if (nodes > 2000) nodes = 2000;
-                double sgn = ccw ? 1 : -1;
 
-                double ph0 = scheme0 ? 0 : (r0 <= 1e-9 ? 0 : r0 / b);
-
-                // Единый объект вместо набора отрезков: NURBS-сплайн.
-                // Порядок построения по SDK: ksNurbs(порядок,замыкание,стиль),
-                // затем узлы ksNurbsPoint(ksNurbsPointParam), завершение ksEndObj().
-                if (d2.ksNurbs((short)3, false, 1) == 0)
-                {
-                    kompas.ksMessage("Не удалось начать построение сплайна");
-                    return;
-                }
-                ksNurbsPointParam par = (ksNurbsPointParam)kompas.GetParamStruct(
-                    (short)StructType2DEnum.ko_NurbsPointParam);
-                if (par == null) { kompas.ksMessage("Нет структуры узла NURBS"); return; }
-                par.Init();
-                for (int i = 0; i <= nodes; i++)
-                {
-                    double ph = ph0 + phiMax * i / nodes;
-                    double rr = b * ph;
-                    par.x = cx + rr * Math.Cos(sgn * ph);
-                    par.y = cy + rr * Math.Sin(sgn * ph);
-                    par.weight = 1;
-                    if (d2.ksNurbsPoint(par) == 0)
-                    {
-                        kompas.ksMessage("Ошибка узла сплайна (node " + i + ")");
-                        return;
-                    }
-                }
-                int spRef = d2.ksEndObj();
-                if (spRef == 0)
-                {
-                    kompas.ksMessage("Сплайн не создан");
-                    return;
-                }
-                kompas.ksMessage("Спираль построена: единый NURBS-сплайн, "
-                                 + (nodes + 1) + " узлов");
-                Library.Log("panel build ok nurbs ref=" + spRef + " nodes=" + (nodes + 1));
+                // единая геометрия и построение — в SpiralEngine (NURBS + откат)
+                int cnt = SpiralEngine.Build(kompas, cx, cy, scheme, turns, step,
+                    rin, rout, !ccw, 48);
+                kompas.ksMessage("Спираль построена: " + cnt + " узлов/отрезков");
+                Library.Log("panel build ok count=" + cnt);
             }
             catch (Exception ex)
             {
                 Library.Log("panel build failed: " + ex.Message);
+                try
+                {
+                    object kk = Marshal.GetActiveObject("KOMPAS.Application.5");
+                    ((KompasObject)kk).ksMessage("Спираль не построена: " + ex.Message);
+                }
+                catch (Exception) { }
             }
         }
 

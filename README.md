@@ -6,9 +6,12 @@
 
 ## Установка
 
-1. Положить файлы в одну папку: KompasSpiral.dll, KompasLibrary.dll,
-   KompasSpiral.xml **и четыре interop-сборки** (KAPITypes.dll, Kompas6API5.dll,
-   Kompas6Constants.dll, KompasAPI7.dll) — они подгружаются во время работы.
+0. Соберите проект (см. «Сборка») или возьмите KompasSpiral.dll из релиза.
+   Interop-сборки ASCON в репозитории НЕ лежат (лицензия SDK) — возьмите их из
+   ASCON SDK: `SDK\Samples\CSharp\...\Common\` (KompasAPI7.dll, Kompas6API5.dll,
+   Kompas6Constants.dll, KAPITypes.dll) и `KompasLibrary.dll`.
+1. Положить в одну папку: KompasSpiral.dll, KompasSpiral.xml, KompasLibrary.dll
+   **и четыре interop-сборки ASCON** — они подгружаются во время работы.
 2. Зарегистрировать COM-класс в HKCU (без администратора):
 
        python build\register.py C:\путь\к\KompasSpiral.dll
@@ -30,14 +33,25 @@
 
 ## Сборка
 
-Interop-сборки КОМПАСа (KompasAPI7.dll, Kompas6API5.dll, Kompas6Constants.dll,
-KAPITypes.dll) лежат в SDK (`SDK\Samples\CSharp\...\Common`) — положить их в
-`src\lib\` перед сборкой:
+Interop-сборки КОМПАСа ASCON (KompasAPI7.dll, Kompas6API5.dll, Kompas6Constants.dll,
+KAPITypes.dll, KompasLibrary.dll) в репозитории нет — скопируйте их из SDK
+(`SDK\Samples\CSharp\...\Common`) в `src\lib\` (кроме KompasLibrary.dll — он в `src\`)
+перед сборкой:
 
     cd build
-    build.bat          # csc .NET Framework 4 x64, /r на src\lib\*.dll
+    build.bat          # csc .NET Framework 4 x64 /optimize+, /r на src\lib\*.dll
 
-Результат: build\KompasSpiral.dll + копии interop-сборок.
+Результат: build\KompasSpiral.dll (FileVersion = номер версии, AssemblyVersion =
+0.0.0.0 — под него зарегистрирован COM-класс). Для selftest-методов (TestBuild и
+др.) нужна сборка с /debug (DEBUG): в релизе они не компилируются.
+
+## Версии
+
+- v1.2 — панель свойств КОМПАСа, группы/диапазоны/проверки
+- v1.3 — единый NURBS-сплайн вместо отрезков, откат на отрезки при неудаче
+- v1.4 — аудит: панель строит через SpiralEngine (одна геометрия), убран мёртвый
+  код (memid-таблицы, неиспользуемые хелперы), selftests под DEBUG, /optimize+,
+  FileVersion в сборке, сторонние interop-сборки удалены из репозитория
 
 ## Лицензия
 
