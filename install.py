@@ -10,6 +10,7 @@ import glob, os, re, shutil, subprocess, sys, winreg
 
 CLS = "{9F4C1D77-52B8-4C6A-9E3D-4B7A2C8E55A1}"
 APP_ID = "APP_KompasSpiral"
+KIT_ID = "KompasSpiral.rtw"   # id строки в KOMPAS.kit.config (проверено на v22)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DLL_NAME = "KompasSpiral.dll"
 log_lines = []
@@ -126,6 +127,63 @@ def activate_check():
     ole32.CoUninitialize()
     return h
 
+def kit_cfg_path(ver):
+    return os.path.join(os.environ.get("APPDATA", ""), "ASCON", "KOMPAS-3D",
+                        str(ver), "KOMPAS.kit.config")
+
+def ensure_kit_entry(ver, rtw_path):
+    """Строка <Application libType="lbt_rtw_ocx" .../> в KOMPAS.kit.config —
+    штатный механизм загрузки приложений из Libs (как DimChain и др.)."""
+    cfg = kit_cfg_path(ver)
+    if not os.path.isfile(cfg):
+        out("v%d: нет %s — строку загрузки добавите вручную при первом "
+            "запуске КОМПАСа" % (ver, cfg))
+        return
+    txt = open(cfg, "rb").read().decode("utf-16")
+    esc = rtw_path.replace("&", "&amp;")
+    pat = re.compile(r'<Application\b[^>]*\bid="[^"]*"[^>]*>', re.I)
+    row = ('<Application libType="lbt_rtw_ocx" path="%s" id="%s" '
+           'libName="Спираль" displayName="Спираль" autostart="true"/>'
+           % (esc, KIT_ID))
+    for m in pat.finditer(txt):
+        if m.group(0).lower().find('id="%s"' % KIT_ID.lower()) >= 0:
+            if m.group(0) == row:
+                out("v%d: запись %s в KOMPAS.kit.config корректная" % (ver, KIT_ID))
+                return
+            txt = txt[:m.start()] + row + txt[m.end():]
+            out("v%d: запись %s в KOMPAS.kit.config ИСПРАВЛЕНА" % (ver, KIT_ID))
+            break
+    else:
+        close = re.search(r'[ \t]*</Group>', txt)
+        if not close:
+            out("v%d: формат %s не распознан — добавьте строку вручную" % (ver, cfg))
+            return
+        txt = txt[:close.start()] + "\t\t\t" + row + "\n" + txt[close.start():]
+        out("v%d: в KOMPAS.kit.config добавлена строка lbt_rtw_ocx -> %s" % (ver, rtw_path))
+    if kompas_running():
+        out("v%d: ВНИМАНИЕ: КОМПАС запущен — при закрытии он может "
+            "перезаписать KOMPAS.kit.config; проверьте после перезапуска" % ver)
+    try:
+        shutil.copy2(cfg, cfg + ".spiral.bak")
+    except OSError:
+        pass
+    with open(cfg, "wb") as f:
+        f.write(txt.encode("utf-16"))
+
+def remove_kit_entry(ver):
+    cfg = kit_cfg_path(ver)
+    if not os.path.isfile(cfg):
+        return
+    txt = open(cfg, "rb").read().decode("utf-16")
+    pat = re.compile(r'\s*<Application\b[^>]*\bid="%s"[^>]*/>' % re.escape(KIT_ID), re.I)
+    if not pat.search(txt):
+        return
+    txt = pat.sub("", txt, count=1)
+    shutil.copy2(cfg, cfg + ".spiral.bak")
+    with open(cfg, "wb") as f:
+        f.write(txt.encode("utf-16"))
+    out("v%d: строка %s из KOMPAS.kit.config удалена" % (ver, KIT_ID))
+
 def kompas_running():
     try:
         r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq k Kompas.exe"],
@@ -212,6 +270,7 @@ def uninstall(kps):
                     out("v%d: каталог %s НЕ удалён (%s) — удалите вручную"
                         % (ver, dst, e))
         remove_app_path(ver)
+        remove_kit_entry(ver)
     out("Готово. Перезапустите КОМПАС.")
     return 0
 
@@ -250,8 +309,10 @@ def main():
         dll = os.path.join(dst, DLL_NAME)
         # для реестра приложений КОМПАСа указываем на rtw (если есть) —
         # он тонкий и грузит .NET-движок через COM
-        ensure_app_path(ver, os.path.join(dst, "KompasSpiral.rtw")
-                        if rtw_ else dll)
+        rtw_dst = os.path.join(dst, "KompasSpiral.rtw")
+        ensure_app_path(ver, rtw_dst if rtw_ else dll)
+        if rtw_:
+            ensure_kit_entry(ver, rtw_dst)
         if os.path.isfile(reg_py):
             r = subprocess.run([sys.executable, reg_py, dll],
                                capture_output=True, text=True)

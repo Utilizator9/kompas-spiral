@@ -37,20 +37,14 @@
 
 3. В каталоге пользовательских настроек КОМПАСа
    `%APPDATA%\ASCON\KOMPAS-3D\<версия>\` (например `22`, `23`, …) в файле
-   `UI_AppPaths.config` (UTF-8) добавить:
+   `KOMPAS.kit.config` (UTF-16 LE) в секцию приложений добавить строку
+   загрузки .rtw-обёртки (как у штатных приложений КОМПАСа):
 
-       <App id="APP_KompasSpiral" path="C:\путь\к\KompasSpiral.dll" />
+       <Application libType="lbt_rtw_ocx" path="C:\путь\к\KompasSpiral.rtw" id="KompasSpiral.rtw" libName="Спираль" displayName="Спираль" autostart="true"/>
 
-4. Там же в `KOMPAS.kit.config` (UTF-16 LE с BOM) в секцию приложений
-   добавить две строки:
-
-       <Application libType="lbt_rtw_ocx" path="C:\путь\к\KompasSpiral.dll" id="APP_KompasSpiral" libName="Спираль" displayName="Спираль" autostart="true"/>
-       <Application libType="lbt_ocx" ocxClassId="KompasSpiral.Library" id="KompasSpiral.Library" libName="Спираль" displayName="Спираль" autostart="true"/>
-
-   (запись lbt_ocx обязательна — без неё КОМПАС приложение не загружает)
-
-5. Перезапустить КОМПАС. Проверка: в `%TEMP%\ks_spiral.log` появятся строки
-   FillLibraryMenu/InitLibrary с версией сборки.
+4. Перезапустить КОМПАС. Проверка: в `%TEMP%\ks_spiral_rtw.log` появится строка
+   `rtw: LibInterfaceNotifyEntry`, а в `%TEMP%\ks_spiral.log` — строки
+   InitLibrary/RunCommand с версией сборки.
 
 ## Использование
 
