@@ -101,7 +101,7 @@ extern "C" __declspec(dllexport) void WINAPI LIBRARYENTRY(unsigned int comm)
             (unsigned)hr);
         MessageBoxW(NULL, msg, L"\x0421\x043f\x0438\x0440\x0430\x043b\x044c",
                     MB_OK | MB_ICONERROR);
-        if (hrInit == S_OK) CoUninitialize();
+        if (SUCCEEDED(hrInit)) CoUninitialize();
         return;
     }
 
@@ -132,7 +132,7 @@ extern "C" __declspec(dllexport) void WINAPI LIBRARYENTRY(unsigned int comm)
         VariantClear(&res);
     }
     lib->Release();
-    if (hrInit == S_OK) CoUninitialize();
+    if (SUCCEEDED(hrInit)) CoUninitialize();
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID)
