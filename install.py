@@ -51,13 +51,15 @@ def find_kompas():
 
 def src_files():
     dirs = [HERE, os.path.join(HERE, "build"), os.path.join(HERE, "src")]
-    main = xml = None
+    main = xml = rtw = None
     extra = []
     for d in dirs:
         if main is None and os.path.isfile(os.path.join(d, DLL_NAME)):
             main = os.path.join(d, DLL_NAME)
         if xml is None and os.path.isfile(os.path.join(d, "KompasSpiral.xml")):
             xml = os.path.join(d, "KompasSpiral.xml")
+        if rtw is None and os.path.isfile(os.path.join(d, "KompasSpiral.rtw")):
+            rtw = os.path.join(d, "KompasSpiral.rtw")
         for libname in ("lib", "interop"):
             libd = os.path.join(d, libname)
             if os.path.isdir(libd):
@@ -69,7 +71,7 @@ def src_files():
         raise SystemExit("Не найден %s (соберите build\\build.bat или распакуйте архив целиком)" % DLL_NAME)
     if xml is None:
         raise SystemExit("Не найден KompasSpiral.xml")
-    return main, xml, sorted(set(extra))
+    return main, xml, sorted(set(extra)), rtw
 
 def install_one(ver, kpath, files):
     dst = os.path.join(kpath, "Libs", "KompasSpiral")
@@ -157,10 +159,53 @@ def ensure_app_path(ver, path):
     with open(cfg, "wb") as f:
         f.write(txt.encode("utf-8-sig" if bom else "utf-8"))
 
+def remove_app_path(ver):
+    cfg = os.path.join(os.environ.get("APPDATA", ""), "ASCON", "KOMPAS-3D",
+                       str(ver), "UI_AppPaths.config")
+    if not os.path.isfile(cfg):
+        out("v%d: нет %s — запись убирать не нужно" % (ver, cfg))
+        return
+    data = open(cfg, "rb").read()
+    bom = data.startswith(b"\xef\xbb\xbf")
+    txt = data.decode("utf-8-sig", errors="replace")
+    pat = re.compile(r'\s*<App\s+id="%s"[^>]*/>' % re.escape(APP_ID))
+    if not pat.search(txt):
+        out("v%d: записи %s в UI_AppPaths.config нет" % (ver, APP_ID))
+        return
+    txt = pat.sub("", txt, count=1)
+    shutil.copy2(cfg, cfg + ".spiral.bak")
+    with open(cfg, "wb") as f:
+        f.write(txt.encode("utf-8-sig" if bom else "utf-8"))
+    out("v%d: запись %s из UI_AppPaths.config удалена" % (ver, APP_ID))
+
+def uninstall(kps):
+    reg_py = os.path.join(HERE, "build", "register.py")
+    for ver, kp in kps:
+        for dst in (os.path.join(kp, "Libs", "KompasSpiral"),
+                    os.path.join(os.environ.get("LOCALAPPDATA", ""),
+                                 "KompasSpiral")):
+            dll = os.path.join(dst, DLL_NAME)
+            if os.path.isfile(dll) and os.path.isfile(reg_py):
+                r = subprocess.run([sys.executable, reg_py, "--unregister", dll],
+                                   capture_output=True, text=True)
+                out(r.stdout.strip() or "v%d: COM-регистрация снята" % ver)
+            if os.path.isdir(dst):
+                try:
+                    shutil.rmtree(dst)
+                    out("v%d: каталог удалён: %s" % (ver, dst))
+                except OSError as e:
+                    out("v%d: каталог %s НЕ удалён (%s) — удалите вручную"
+                        % (ver, dst, e))
+        remove_app_path(ver)
+    out("Готово. Перезапустите КОМПАС.")
+    return 0
+
 def main():
     args = list(sys.argv[1:])
     want_all = "--all" in args
     args = [a for a in args if a != "--all"]
+    uninstalling = "--uninstall" in args
+    args = [a for a in args if a != "--uninstall"]
     want = [int(a) for a in args]
 
     kps = find_kompas()
@@ -173,17 +218,25 @@ def main():
     elif not want_all:
         kps = kps[-1:]
 
-    main_, xml_, extra_ = src_files()
-    out("Комплект: %s + %d зависимых dll" % (DLL_NAME, len(extra_) + 1))
+    if uninstalling:
+        return uninstall(kps)
+
+    main_, xml_, extra_, rtw_ = src_files()
+    out("Комплект: %s%s + %d зависимых dll" % (DLL_NAME,
+        " + KompasSpiral.rtw" if rtw_ else "", len(extra_) + 1))
 
     reg_py = os.path.join(HERE, "build", "register.py")
     ok = False
     for ver, kp in kps:
-        dst = install_one(ver, kp, (main_, xml_) + tuple(extra_))
+        files = (main_, xml_) + tuple(extra_) + ((rtw_,) if rtw_ else ())
+        dst = install_one(ver, kp, files)
         if not dst:
             continue
         dll = os.path.join(dst, DLL_NAME)
-        ensure_app_path(ver, dll)
+        # для реестра приложений КОМПАСа указываем на rtw (если есть) —
+        # он тонкий и грузит .NET-движок через COM
+        ensure_app_path(ver, os.path.join(dst, "KompasSpiral.rtw")
+                        if rtw_ else dll)
         if os.path.isfile(reg_py):
             r = subprocess.run([sys.executable, reg_py, dll],
                                capture_output=True, text=True)
@@ -195,6 +248,9 @@ def main():
             out("v%d: активация COM — OK. Перезапустите КОМПАС: меню "
                 "«Приложения» появится команда «Спираль»." % ver)
             ok = True
+        elif h == 0x80040154:
+            out("v%d: REGDB_E_CLASSNOTREG — ключ CLSID не создан." % ver)
+            out("     Запустите: python build\\register.py \"%s\"" % dll)
         else:
             out("v%d: активация FAILED HRESULT=0x%08X — пришлите ks_spiral_install.log"
                 % (ver, h))

@@ -100,6 +100,22 @@ namespace KompasSpiral
         bool KompasLibrary.IKompasLibrary.CreateMacroFromSample(int MacroReference)
         { return false; }
 
+        // Вызов из нативной .rtw-обёртки (RtwLibrary.cpp -> IDispatch).
+        // kompas — API5 KompasObject; comm: 1 = панель спирали, 2 = «О приложении».
+        public void RunCommand(
+                [In, MarshalAs(UnmanagedType.IDispatch)] object kompas,
+                [In] int comm)
+        {
+            Log("RunCommand (rtw) comm=" + comm);
+            if (comm == 2) { ShowAbout(); return; }
+            if (comm != 1) return;
+            object k = kompas != null ? kompas : kompas7;
+            if (k == null)
+                try { k = Marshal.GetActiveObject("KOMPAS.Application.5"); }
+                catch (Exception) { Log("RunCommand: нет объекта КОМПАСа"); return; }
+            PropPanel.Show(k);
+        }
+
         internal static string BuildVersion()
         {
             try

@@ -3,6 +3,7 @@
 // АСКОН SDK\Samples\CSharp\Automation\Step12.
 // Параметры последнего сеанса сохраняются в HKCU\Software\KompasSpiral.
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using Kompas6API5;
@@ -17,7 +18,8 @@ namespace KompasSpiral
         const int ID_SCHEME = 1001, ID_TURNS = 1002, ID_STEP = 1003, ID_RIN = 1004,
                   ID_ROUT = 1005, ID_TURNS2 = 1006, ID_DIR = 1007, ID_X = 1008,
                   ID_Y = 1009, ID_CUR = 1010, ID_LEN = 1011, ID_STARTS = 1012,
-                  ID_PAR = 1013, ID_INFO = 1014;
+                  ID_PAR = 1013, ID_INFO = 1014, ID_W = 1015, ID_TIN = 1016,
+                  ID_TOUT = 1017, ID_THIN = 1018, ID_PREV = 1019, ID_END = 1020;
 
         static PropPanel inst;
 
@@ -25,8 +27,11 @@ namespace KompasSpiral
 
         IPropertyManager pm;
         IPropertyControl cScheme, cTurns, cStep, cRin, cRout, cTurns2, cDir, cX, cY,
-                         cCur, cLen, cStarts, cPar, cInfo;
+                         cCur, cLen, cStarts, cPar, cInfo, cW, cTin, cTout,
+                         cThin, cPrev, cEnd;
         int cookie;
+        // ссылки на объекты эскиза в чертеже (для удаления/перерисовки)
+        readonly List<int> previewRefs = new List<int>();
 
         public static bool Show(object app7)
         {
@@ -86,6 +91,7 @@ namespace KompasSpiral
             ls.Add("витки + шаг");
             ls.Add("радиусы + витки");
             ls.Add("витки + длина");
+            ls.Add("логарифмическая (r1..r2)");
             ls.SetCurrentByIndex(0);
 
             cTurns = pc.Add(ControlTypeEnum.ksControlEditInt);
@@ -124,6 +130,22 @@ namespace KompasSpiral
                         "общий радиальный рост тот же";
             cPar.Value = false;
 
+            cW = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cW.Id = ID_W; cW.Name = "Ширина канала, мм"; cW.Value = 0.0;
+            cW.Hint = "0 = одна линия. >0: две граничные спирали r±w/2 с торцами " +
+                      "(змеевик, спиральный аппарат)";
+            SetRange(cW, 0, 100000);
+
+            cTin = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cTin.Id = ID_TIN; cTin.Name = "Хвост вход, мм"; cTin.Value = 0.0;
+            cTin.Hint = "Прямой участок перед началом спирали (вывод кантки)";
+            SetRange(cTin, 0, 100000);
+
+            cTout = pc.Add(ControlTypeEnum.ksControlEditReal);
+            cTout.Id = ID_TOUT; cTout.Name = "Хвост выход, мм"; cTout.Value = 0.0;
+            cTout.Hint = "Прямой участок после конца спирали";
+            SetRange(cTout, 0, 100000);
+
             cDir = pc.Add(ControlTypeEnum.ksControlListStr);
             cDir.Id = ID_DIR; cDir.Name = "Направление";
             cDir.Hint = "Намотка спирали относительно центра";
@@ -149,6 +171,28 @@ namespace KompasSpiral
             cCur = pc.Add(ControlTypeEnum.ksControlCheckBox);
             cCur.Id = ID_CUR; cCur.Name = "центр по курсору"; cCur.Value = true;
             cCur.Hint = "Взять центр в точке, где сейчас курсор чертежа (при построении)";
+
+            cEnd = pc.Add(ControlTypeEnum.ksControlTextButton);
+            cEnd.Id = ID_END; cEnd.Name = "Конец спирали";
+            try { cEnd.Value = "указать по курсору"; } catch (Exception) { }
+            cEnd.Hint = "Кнопка: взять R внешн. по позиции курсора и пересчитать " +
+                        "шаг/длину под текущие витки";
+
+            pc.Add(ControlTypeEnum.ksControlGroupEnd);
+
+            IPropertyControl g3 = pc.Add(ControlTypeEnum.ksControlGroupBegin);
+            g3.Name = "Служебное";
+
+            cThin = pc.Add(ControlTypeEnum.ksControlCheckBox);
+            cThin.Id = ID_THIN; cThin.Name = "построить тонкой линией";
+            cThin.Hint = "Вспомогательная геометрия (стиль «тонкая линия»)";
+            cThin.Value = false;
+
+            cPrev = pc.Add(ControlTypeEnum.ksControlCheckBox);
+            cPrev.Id = ID_PREV; cPrev.Name = "эскиз в чертеже";
+            cPrev.Hint = "Показывать тонкую пробную спираль прямо на чертеже; " +
+                         "обновляется при смене параметров, удаляется при «Ввод»/снятии";
+            cPrev.Value = false;
 
             pc.Add(ControlTypeEnum.ksControlGroupEnd);
 
@@ -197,10 +241,14 @@ namespace KompasSpiral
                     SetIf(cTurns2, k.GetValue("turns2"));
                     SetIf(cStarts, k.GetValue("starts"));
                     SetIfBool(cPar, k.GetValue("par"));
+                    SetIf(cW, k.GetValue("w"));
+                    SetIf(cTin, k.GetValue("tin"));
+                    SetIf(cTout, k.GetValue("tout"));
                     SetIf(cDir, k.GetValue("dir"));
                     SetIf(cX, k.GetValue("x"));
                     SetIf(cY, k.GetValue("y"));
                     SetIfBool(cCur, k.GetValue("cur"));
+                    SetIfBool(cThin, k.GetValue("thin"));
                     Library.Log("params restored");
                 }
             }
@@ -234,10 +282,14 @@ namespace KompasSpiral
                     k.SetValue("turns2", (int)Val(cTurns2, 4));
                     k.SetValue("starts", (int)Val(cStarts, 1));
                     k.SetValue("par", Bool(cPar) ? "1" : "0");
+                    k.SetValue("w", Val(cW, 0));
+                    k.SetValue("tin", Val(cTin, 0));
+                    k.SetValue("tout", Val(cTout, 0));
                     k.SetValue("dir", (int)Val(cDir, 0));
                     k.SetValue("x", Val(cX, 0));
                     k.SetValue("y", Val(cY, 0));
                     k.SetValue("cur", Bool(cCur) ? "1" : "0");
+                    k.SetValue("thin", Bool(cThin) ? "1" : "0");
                 }
             }
             catch (Exception ex) { Library.Log("params save failed: " + ex.Message); }
@@ -256,9 +308,11 @@ namespace KompasSpiral
             cTurns.Visible = sc == 0 || sc == 2;
             cStep.Visible = sc == 0;
             cLen.Visible = sc == 2;
-            cRin.Visible = sc == 1;
-            cRout.Visible = sc == 1;
-            cTurns2.Visible = sc == 1;
+            bool radii = sc == 1 || sc == 3;   // радиусы нужны и в лог-схеме
+            cRin.Visible = radii;
+            cRout.Visible = radii;
+            cTurns2.Visible = radii;
+            cPar.Visible = sc != 3;            // парабола — не для логарифмической
         }
 
         // ---------- поле информации: узлы и приблизительная длина ----------
@@ -271,7 +325,8 @@ namespace KompasSpiral
                 ReadGeometry(out scheme, out turns, out step, out rin, out rout, out len);
                 int nodes; double L;
                 SpiralEngine.Preview(scheme, turns, step, rin, rout, len,
-                    Bool(cPar), (int)Val(cStarts, 1), out nodes, out L);
+                    Bool(cPar), (int)Val(cStarts, 1), Val(cW, 0), Val(cTin, 0),
+                    Val(cTout, 0), out nodes, out L);
                 if (nodes == 0) { cInfo.Value = "проверьте параметры"; return; }
                 cInfo.Value = "≈ " + nodes + " узлов, длина ≈ " +
                               L.ToString("0.#") + " мм";
@@ -331,7 +386,14 @@ namespace KompasSpiral
             out double rin, out double rout, out double len)
         {
             int sc = SchemeIndex();
-            if (sc == 1)
+            if (sc == 3)
+            {
+                scheme = SpiralEngine.SCHEME_LOG;
+                turns = Val(cTurns2, 4);
+                rin = Val(cRin, 5); rout = Val(cRout, 40);
+                step = len = 0;
+            }
+            else if (sc == 1)
             {
                 scheme = SpiralEngine.SCHEME_RADII;
                 turns = Val(cTurns2, 4);
@@ -352,6 +414,85 @@ namespace KompasSpiral
                 step = Val(cStep, 5.0);
                 rin = rout = len = 0;
             }
+        }
+
+        // собрать полный набор параметров построения (кроме центра)
+        void ReadOpts(out double width, out double tin, out double tout, out bool thin)
+        {
+            width = Val(cW, 0); tin = Val(cTin, 0); tout = Val(cTout, 0);
+            thin = Bool(cThin);
+        }
+
+        // ---------- эскиз (предпросмотр) прямо в чертеже ----------
+        void ClearSketch()
+        {
+            if (previewRefs.Count == 0) return;
+            try
+            {
+                object k5 = Marshal.GetActiveObject("KOMPAS.Application.5");
+                object d2 = SpiralEngine.Doc2D(k5);
+                SpiralEngine.DeleteObjs(d2, previewRefs);
+                Disp.LCall(k5, "Redraw");
+            }
+            catch (Exception ex) { Library.Log("sketch clear failed: " + ex.Message); }
+        }
+
+        void DrawSketch()
+        {
+            ClearSketch();
+            if (!Bool(cPrev)) return;
+            try
+            {
+                object k5 = Marshal.GetActiveObject("KOMPAS.Application.5");
+                object d2 = SpiralEngine.Doc2D(k5);
+                if (d2 == null) return;
+                int scheme; double turns, step, rin, rout, len;
+                ReadGeometry(out scheme, out turns, out step, out rin, out rout, out len);
+                double width, tin, tout; bool thin;
+                ReadOpts(out width, out tin, out tout, out thin);
+                bool ccw = true;
+                try { ccw = Convert.ToInt32(cDir.Value) == 0; } catch (Exception) { }
+                SpiralEngine.Build(k5, Val(cX, 0), Val(cY, 0), scheme, turns, step,
+                    rin, rout, len, (int)Val(cStarts, 1), Bool(cPar), !ccw,
+                    width, tin, tout, true, previewRefs);
+            }
+            catch (Exception ex) { Library.Log("sketch failed: " + ex.Message); }
+        }
+
+        // кнопка «конец по курсору»: внешний радиус = расстояние от центра до
+        // курсора; шаг/длину пересчитываем под текущие витки
+        void EndByCursor()
+        {
+            try
+            {
+                object k5 = Marshal.GetActiveObject("KOMPAS.Application.5");
+                object d2 = SpiralEngine.Doc2D(k5);
+                if (d2 == null) return;
+                double px, py;
+                if (!SpiralEngine.CursorPos(d2, out px, out py)) return;
+                double cx = Val(cX, 0), cy = Val(cY, 0);
+                double R = Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+                if (R <= 0.001) return;
+                int sc = SchemeIndex();
+                if (sc == 0)
+                {
+                    double turns = Val(cTurns, 3);
+                    cStep.Value = R * 2.0 * Math.PI / turns;
+                }
+                else if (sc == 1 || sc == 3)
+                {
+                    if (R > Val(cRin, 5)) cRout.Value = R;
+                    else cRout.Value = Val(cRin, 5) + 1;
+                }
+                else
+                {
+                    cLen.Value = R;
+                }
+                UpdateInfo();
+                DrawSketch();
+                Library.Log("end by cursor R=" + R);
+            }
+            catch (Exception ex) { Library.Log("end cursor failed: " + ex.Message); }
         }
 
         // Построение по значениям панели
@@ -380,16 +521,22 @@ namespace KompasSpiral
 
                 int scheme; double turns, step, rin, rout, len;
                 ReadGeometry(out scheme, out turns, out step, out rin, out rout, out len);
-                if (scheme == SpiralEngine.SCHEME_RADII && rout <= rin)
+                double width, tin, tout; bool thin;
+                ReadOpts(out width, out tin, out tout, out thin);
+                if ((scheme == SpiralEngine.SCHEME_RADII ||
+                     scheme == SpiralEngine.SCHEME_LOG) && rout <= rin)
                 {
                     kompas.ksMessage("Внешний радиус должен быть больше внутреннего");
                     return;
                 }
                 int starts = (int)Val(cStarts, 1);
 
+                ClearSketch();   // эскиз не должен остаться под итоговой геометрией
+
                 // единая геометрия и построение — в SpiralEngine (NURBS + откат)
                 int cnt = SpiralEngine.Build(kompas, cx, cy, scheme, turns, step,
-                    rin, rout, len, starts, Bool(cPar), !ccw);
+                    rin, rout, len, starts, Bool(cPar), !ccw,
+                    width, tin, tout, thin, null);
                 kompas.ksMessage("Спираль построена: " + cnt + " узлов/отрезков");
                 Library.Log("panel build ok count=" + cnt);
                 SaveParams();
@@ -412,6 +559,8 @@ namespace KompasSpiral
             Library.Log("panel ButtonClick " + ButtonID);
             if (ButtonID == (int)SpecPropertyButtonEnum.pbEnter)
                 Build();
+            else if (ButtonID == (int)SpecPropertyButtonEnum.pbEsc)
+                ClearSketch();
             return true;
         }
 
@@ -419,13 +568,22 @@ namespace KompasSpiral
         {
             if (Control != null && Control.Id == ID_SCHEME) UpdateVisibility();
             UpdateInfo();
+            if (Control != null)
+            {
+                if (Control.Id == ID_PREV) DrawSketch();
+                else if (Bool(cPrev)) DrawSketch();
+            }
             return true;
         }
 
-        public bool ControlCommand(IPropertyControl Control, int ButtonID) { return true; }
+        public bool ControlCommand(IPropertyControl Control, int ButtonID)
+        {
+            if (Control != null && Control.Id == ID_END) EndByCursor();
+            return true;
+        }
         public bool ButtonUpdate(int ButtonID, ref int Check, ref bool Enable) { return true; }
         public bool ProcessActivate() { return true; }
-        public bool ProcessDeactivate() { return true; }
+        public bool ProcessDeactivate() { ClearSketch(); return true; }
         public bool CommandHelp(int Id) { return true; }
         public bool SelectItem(IPropertyControl Control, int Index, bool Select) { return true; }
         public bool CheckItem(IPropertyControl Control, int Index, bool Check) { return true; }
