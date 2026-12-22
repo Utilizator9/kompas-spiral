@@ -1,8 +1,10 @@
-# Per-user COM-регистрация KompasSpiral.dll (+ секция Kompas_Library).
-# Без прав администратора: HKCU\Software\Classes. КОМПАС v22 это принимает.
+# Per-user COM-registration of KompasSpiral.dll (+ section Kompas_Library).
+# Without administrator privileges: HKCU\Software\Classes. KOMPAS-3D v22 and later
+# accepts this (the path does not depend on the KOMPAS version).
 #
-#   python register.py [путь к KompasSpiral.dll]
-# По умолчанию: ..\build\KompasSpiral.dll относительно этого файла.
+#   python register.py [path to KompasSpiral.dll]   - register
+#   python register.py --unregister                 - remove HKCU keys
+# Default path: ..\build\KompasSpiral.dll relative to this file.
 import os
 import sys
 import winreg
@@ -12,20 +14,61 @@ PROGID = "KompasSpiral.Library"
 ASM = "KompasSpiral, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 CLASS = "KompasSpiral.Library"
 
-DLL = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), r"C:\Program Files\ASCON\KOMPAS-3D v22\Libs\Spiral", "KompasSpiral.dll")
-DLL = os.path.abspath(DLL)
-if not os.path.exists(DLL):
-    sys.exit("DLL не найден: " + DLL)
-# Имя сборки должно быть KompasSpiral — проверка по имени файла.
-if os.path.basename(DLL) != "KompasSpiral.dll":
-    sys.exit("Файл должен называться KompasSpiral.dll (имя сборки = /out)")
-
 ROOTK = winreg.HKEY_CURRENT_USER
 BASE = r"Software\Classes"
 
+
+def unregister():
+    errors = 0
+    # ProgId -> CLSID
+    try:
+        winreg.DeleteKey(ROOTK, BASE + "\\" + PROGID + "\\CLSID")
+    except OSError:
+        pass
+    # versioned InprocServer32 subkey first
+    try:
+        winreg.DeleteKey(ROOTK,
+                         BASE + r"\CLSID\%s\InprocServer32\0.0.0.0" % GUID)
+    except OSError:
+        pass
+    for sub in ("InprocServer32", "ProgId",
+                r"Implemented Categories\{62C8FE65-4EBB-45E7-B440-6E39B2CDBF29}",
+                "Kompas_Library"):
+        try:
+            winreg.DeleteKey(ROOTK, BASE + r"\CLSID\%s\%s" % (GUID, sub))
+        except OSError:
+            pass
+    try:
+        winreg.DeleteKey(ROOTK, BASE + r"\CLSID\%s" % GUID)
+    except OSError as e:
+        errors += 1
+        print("CLSID: %s" % e)
+    try:
+        winreg.DeleteKey(ROOTK, BASE + "\\" + PROGID)
+    except OSError as e:
+        errors += 1
+        print("ProgId: %s" % e)
+    print("HKCU registration removed" if errors == 0 else "removed with errors")
+    return 0 if errors == 0 else 1
+
+
+args = [a for a in sys.argv[1:]]
+if args and args[0].lower() == "--unregister":
+    sys.exit(unregister())
+
+DLL = args[0] if args else os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "build", "KompasSpiral.dll")
+DLL = os.path.abspath(DLL)
+if not os.path.exists(DLL):
+    sys.exit("DLL not found: " + DLL)
+# The assembly name must be KompasSpiral - checked by file name.
+if os.path.basename(DLL) != "KompasSpiral.dll":
+    sys.exit("The file must be named KompasSpiral.dll (assembly name = /out)")
+
+
 def mk(path):
     return winreg.CreateKey(ROOTK, BASE + "\\" + path)
+
 
 k = mk(PROGID)
 winreg.SetValueEx(k, None, 0, winreg.REG_SZ, PROGID)
@@ -49,7 +92,7 @@ winreg.SetValueEx(v, "CodeBase", 0, winreg.REG_SZ, "file:///" + DLL.replace("\\"
 winreg.CloseKey(v); winreg.CloseKey(ips)
 winreg.SetValueEx(mk("CLSID\\" + GUID + "\\ProgId"), None, 0, winreg.REG_SZ, PROGID)
 winreg.CreateKey(c, "Implemented Categories\\{62C8FE65-4EBB-45E7-B440-6E39B2CDBF29}")
-winreg.CreateKey(c, "Kompas_Library")   # <-- сигнал «я приложение КОМПАСа»
+winreg.CreateKey(c, "Kompas_Library")   # <-- "I am a KOMPAS application" marker
 winreg.CloseKey(c)
 
 a = winreg.OpenKey(ROOTK, BASE + "\\CLSID\\" + GUID)

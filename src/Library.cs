@@ -1,7 +1,9 @@
-// KompasSpiral — построение спирали на 2D чертеже КОМПАС-3D v22.
-// Кнопка на панели инструментов -> окно параметров (справа) -> построение
-// полилинией (отрезки) от текущей позиции курсора или по X/Y.
+// KompasSpiral — построение спирали на 2D чертеже КОМПАС-3D (v22 и новее).
+// Кнопка на панели инструментов -> панель свойств (справа) -> построение
+// единым NURBS-сплайном (откат на отрезки) от позиции курсора или по X/Y.
 using System;
+using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -43,7 +45,7 @@ namespace KompasSpiral
                 [In, MarshalAs(UnmanagedType.IDispatch)] object ApplicationInterface)
         {
             kompas7 = ApplicationInterface;
-            Log("IKompasLibrary.InitLibrary");
+            Log("IKompasLibrary.InitLibrary ver=" + BuildVersion());
             return true;
         }
 
@@ -98,6 +100,17 @@ namespace KompasSpiral
         bool KompasLibrary.IKompasLibrary.CreateMacroFromSample(int MacroReference)
         { return false; }
 
+        internal static string BuildVersion()
+        {
+            try
+            {
+                return FileVersionInfo
+                    .GetVersionInfo(Assembly.GetExecutingAssembly().Location)
+                    .FileVersion;
+            }
+            catch (Exception) { return "?"; }
+        }
+
         internal static void Log(string s)
         {
             try
@@ -122,7 +135,8 @@ namespace KompasSpiral
 
         internal static string AboutText()
         {
-            return "Спираль — построение спирали на 2D чертеже КОМПАС-3D v22.\r\n\r\n" +
+            return "Спираль " + BuildVersion() +
+                   " — построение спирали на 2D чертеже КОМПАС-3D (v22 и новее).\r\n\r\n" +
                    "Правообладатель: Солодилов А.Н. (Solodilov A.N.)\r\n" +
                    "https://github.com/Utilizator9\r\n\r\n" +
                    "Лицензия: PolyForm Noncommercial License 1.0.0.\r\n" +
@@ -134,18 +148,20 @@ namespace KompasSpiral
         // ---------- самотест: построить спираль без GUI ----------
         // только DEBUG-сборка; в релизе не компилируются
 #if DEBUG
-        // selftest: TestBuild(cx, cy, scheme, n, step, rin, rout, cw, segsPerTurn)
+        // selftest: TestBuild(cx, cy, scheme, turns, step, rin, rout, len,
+        //                     starts, par, cw)
         [return: MarshalAs(UnmanagedType.BStr)]
-        public string TestBuild(double cx, double cy, int scheme, double n,
-            double step, double rin, double rout, int cw, int segPerTurn)
+        public string TestBuild(double cx, double cy, int scheme, double turns,
+            double step, double rin, double rout, double len, int starts,
+            int par, int cw)
         {
             object kompas;
             try { kompas = Marshal.GetActiveObject("KOMPAS.Application.5"); }
             catch (Exception ex) { return "no_running_kompas: " + ex.Message; }
             try
             {
-                int cnt = SpiralEngine.Build(kompas, cx, cy, scheme, n, step,
-                    rin, rout, cw != 0, segPerTurn);
+                int cnt = SpiralEngine.Build(kompas, cx, cy, scheme, turns, step,
+                    rin, rout, len, starts, par != 0, cw != 0);
                 return "drawn=" + cnt + "; cx=" + cx + "; cy=" + cy;
             }
             catch (Exception ex) { return "build_failed: " + ex.Message; }
