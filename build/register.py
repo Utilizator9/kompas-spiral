@@ -30,6 +30,9 @@ def unregister():
                      r"CLSID\%s\InprocServer32" % GUID,
                      r"CLSID\%s\ProgId" % GUID,
                      r"CLSID\%s\Implemented Categories\{62C8FE65-4EBB-45E7-B440-6E39B2CDBF29}" % GUID,
+                     # сам каталог Implemented Categories тоже надо снимать,
+                     # иначе CLSID не удаляется (остались дочерние ключи)
+                     r"CLSID\%s\Implemented Categories" % GUID,
                      r"CLSID\%s\Kompas_Library" % GUID,
                      r"CLSID\%s" % GUID,
                      PROGID):

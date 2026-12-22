@@ -50,7 +50,9 @@ def find_kompas():
     return sorted(found.items())
 
 def src_files():
-    dirs = [HERE, os.path.join(HERE, "build"), os.path.join(HERE, "src")]
+    dirs = [HERE, os.path.join(HERE, "build"), os.path.join(HERE, "src"),
+            os.path.join(HERE, "KompasSpiral"),
+            os.path.join(HERE, "deploy", "KompasSpiral")]
     main = xml = rtw = None
     extra = []
     for d in dirs:
@@ -67,11 +69,21 @@ def src_files():
         klib = os.path.join(d, "KompasLibrary.dll")
         if os.path.isfile(klib):
             extra.append(klib)
+    # одна dll по имени: первый найденный каталог важнее
+    # (порядок dirs: build -> src -> deploy; иначе src/lib перетирает
+    #  свежие interop из build/interop при копировании в Libs)
+    seen, dedup = set(), []
+    for p in extra:
+        b = os.path.basename(p).lower()
+        if b not in seen:
+            seen.add(b)
+            dedup.append(p)
+    extra = dedup
     if main is None:
         raise SystemExit("Не найден %s (соберите build\\build.bat или распакуйте архив целиком)" % DLL_NAME)
     if xml is None:
         raise SystemExit("Не найден KompasSpiral.xml")
-    return main, xml, sorted(set(extra)), rtw
+    return main, xml, extra, rtw
 
 def install_one(ver, kpath, files):
     dst = os.path.join(kpath, "Libs", "KompasSpiral")
@@ -82,14 +94,17 @@ def install_one(ver, kpath, files):
         out("v%d: файлы скопированы в %s" % (ver, dst))
         return dst
     except PermissionError:
-        dst = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "KompasSpiral")
-        os.makedirs(dst, exist_ok=True)
+        # AppData-фолбэков НЕТ: приложение живёт только в <КОМПАС>\Libs.
+        # Готовим комплект рядом со скриптом — пользователь копирует сам.
+        stage = os.path.join(HERE, "deploy", "KompasSpiral")
+        os.makedirs(stage, exist_ok=True)
         for p in files:
-            shutil.copy2(p, os.path.join(dst, os.path.basename(p)))
-        out("v%d: нет прав на Program Files — файлы положены в %s" % (ver, dst))
-        out("     подключите вручную: Приложения -> Добавить приложения -> "
-            "вкладка ActiveX -> KompasSpiral.Library")
-        return dst
+            shutil.copy2(p, os.path.join(stage, os.path.basename(p)))
+        out("v%d: НЕТ ДОСТУПА к %s (нужны права администратора)." % (ver, dst))
+        out("     Комплект подготовлен здесь: %s" % stage)
+        out("     Скопируйте каталог «KompasSpiral» в %s и повторите: "
+            "python install.py %d" % (os.path.join(kpath, "Libs"), ver))
+        return None
 
 def activate_check():
     class GUID(ctypes.Structure):
