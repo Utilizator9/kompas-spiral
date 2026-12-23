@@ -16,8 +16,10 @@
 Быстрая: `python install.py` (или `install.py 23`, `install.py --all`) —
 сама находит установленные КОМПАС-3D (реестр + Program Files), копирует
 комплект (dll + rtw + манифест + interop) в `<КОМПАС>\Libs\KompasSpiral`
-(без прав администратора — в `%LOCALAPPDATA%\KompasSpiral`), правит запись
-`UI_AppPaths.config`, регистрирует COM (HKCU; при правах — и HKLM) и
+(ТОЛЬКО туда, без AppData; если прав на запись нет — готовит комплект в
+`deploy\KompasSpiral` и печатает команду ручного переноса; в релизном архиве
+уже готовый каталог `KompasSpiral\`), правит запись `UI_AppPaths.config`,
+регистрирует COM (HKCU; при правах — и HKLM) и
 проверяет активацию. Снятие: `python install.py --uninstall`.
 Диагностика: `python build\check.py`.
 
@@ -101,6 +103,11 @@ SDK, которые не могут лежать в публичном репо�
   .rtw-обёртка ( KompasSpiral.rtw, грузит .NET-движок через COM);
   install.py: --uninstall и rtw, register.py: HKLM при правах + 64-битное
   представление реестра (лечит 0x80040154), диагностику — build\check.py
+- v1.8 — аудит (лог с ограничением 256 КБ, парный CoUninitialize в rtw);
+  установка только в `<КОМПАС>\Libs\KompasSpiral` без AppData: без прав
+  комплект готовится в `deploy\KompasSpiral` для ручного переноса;
+  в релизном архиве каталог `KompasSpiral\` — копируется в Libs одним
+  переносом
 
 ## Лицензия
 
